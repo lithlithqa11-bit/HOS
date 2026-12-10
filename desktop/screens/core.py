@@ -56,10 +56,11 @@ class Dashboard(Page):
         self.summary.setText(f"{e['full_name']}\nالمستشفى رقم {e['hospital_id']}\n\n" +
                              '\n'.join(descriptions[r] for r in e['roles']))
         if self.window.has_role('receptionist'):
+            self.finance.show()
             self.finance.setText('جاري تحميل ملخص الفواتير…')
             self.request('GET', '/api/invoices', done=self.show_finance)
         else:
-            self.finance.setText('لوحة مالية متاحة لموظف الاستقبال فقط')
+            self.finance.hide()
         if self.window.has_role('admin'):
             self.work.hide()
         else:
@@ -148,7 +149,7 @@ class ProfilePage(Page):
             button('مشاركة زيارة', self.share, self.actions)
         self.view = QTextBrowser()
         self.layout.addWidget(self.view)
-        self.card_status = QLabel('حالة البطاقة: جارٍ التحميل…')
+        self.card_status = QLabel('حالة البطاقة: اختر مريضاً أولاً')
         self.card_status.setObjectName('card')
         self.layout.addWidget(self.card_status)
 
@@ -252,6 +253,8 @@ class NFCPage(Page):
         self.token = line('أصدر بطاقة من ملف المريض ثم اكتب الرمز عليها')
         self.token.setReadOnly(True)
         self.layout.addWidget(self.token)
+        if not window.has_role('receptionist'):
+            self.token.hide()
         self.pending_card = None
         self.status = QLabel(f'الحالة: جاهز للقارئ على {window.nfc_port}')
         self.status.setObjectName('card')

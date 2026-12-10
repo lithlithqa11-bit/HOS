@@ -60,5 +60,5 @@ def test_serial_write_waits_for_ready_and_verified_result(monkeypatch):
 def test_serial_reader_reports_missing_rc522(monkeypatch):
     port = FakePort([wire({'ok': False, 'status': 'reader_not_detected'})])
     monkeypatch.setattr('desktop.nfc_bridge.serial.Serial', lambda *a, **k: port)
-    with pytest.raises(NFCError, match='RC522'):
+    with pytest.raises(NFCError, match='القارئ غير مكتشف'):
         SerialRC522Reader('COM6').read()

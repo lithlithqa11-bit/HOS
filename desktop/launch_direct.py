@@ -16,14 +16,14 @@ def main():
         sys.path.insert(0, str(root))
     load_dotenv(root / '.env')
     flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
-    def api_is_responding():
+    def api_is_responding(timeout=12):
         try:
-            httpx.get('http://127.0.0.1:8000/health', timeout=5, trust_env=False)
-            return True
+            response = httpx.get('http://127.0.0.1:8000/health', timeout=timeout, trust_env=False)
+            return response.status_code in (200, 503)
         except httpx.RequestError:
             return False
 
-    already_running = api_is_responding()
+    already_running = api_is_responding(timeout=3)
 
     if not already_running:
         # The EXE can initialize its isolated local database. Hosted databases

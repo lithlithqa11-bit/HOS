@@ -19,8 +19,7 @@ class AppointmentsPage(Page):
         button('كل المواعيد', lambda: self.load(False), self.actions)
         button('طابور الانتظار', lambda: self.load(True), self.actions)
         if window.has_role('receptionist'):
-            button('حجز', lambda: self.edit(False), self.actions)
-            button('حجز لطبيب', lambda: self.edit(False), self.actions)
+            button('حجز موعد', lambda: self.edit(False), self.actions)
             button('تعديل', lambda: self.edit(True), self.actions)
             button('حضور', lambda: self.action('check-in'), self.actions)
             button('إلغاء', lambda: self.action('cancel'), self.actions)
@@ -159,8 +158,11 @@ class PharmacyPage(Page):
         self.layout.addWidget(self.detail)
 
     def refresh(self):
-        from urllib.parse import quote
-        suffix = '?patient_id=' + quote(self.filter.text().strip()) if self.filter.text().strip() else ''
+        value = self.filter.text().strip()
+        if value and not value.isdecimal():
+            self.window.message('رقم المريض يجب أن يكون عدداً صحيحاً')
+            return
+        suffix = f'?patient_id={value}' if value else ''
         self.request('GET', '/api/prescriptions' + suffix, done=self.table.populate)
 
     def details(self):
@@ -219,8 +221,11 @@ class BillingPage(Page):
         self.pending_payment = None
 
     def refresh(self):
-        from urllib.parse import quote
-        suffix = '?patient_id=' + quote(self.filter.text().strip()) if self.filter.text().strip() else ''
+        value = self.filter.text().strip()
+        if value and not value.isdecimal():
+            self.window.message('رقم المريض يجب أن يكون عدداً صحيحاً')
+            return
+        suffix = f'?patient_id={value}' if value else ''
         self.request('GET', '/api/invoices' + suffix, done=self.table.populate)
 
     @staticmethod

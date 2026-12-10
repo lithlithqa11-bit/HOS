@@ -1,9 +1,10 @@
+import ctypes
 import os
 import sys
 from pathlib import Path
 from dotenv import load_dotenv
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QFontDatabase, QFont
+from PySide6.QtGui import QFontDatabase, QFont, QIcon
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QHBoxLayout, QVBoxLayout,
                               QStackedWidget, QLabel, QListWidget, QMessageBox)
 from desktop.api_client import ApiClient, Tasks
@@ -22,13 +23,17 @@ class MainWindow(QMainWindow):
                 QFontDatabase.addApplicationFont(str(font_path))
         QApplication.instance().setFont(QFont('Segoe UI', 10))
         self.setWindowTitle('MediLink NFC — المستشفيات الذكية')
+        icon_path = Path(__file__).parent / 'assets' / 'medilink.ico'
+        if icon_path.exists():
+            self.setWindowIcon(QIcon(str(icon_path)))
         self.resize(1280, 820)
         self.setMinimumSize(1000, 680)
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         self.api = ApiClient(api_url or os.getenv('API_URL', 'http://127.0.0.1:8000'))
-        self.nfc_port = os.getenv('NFC_PORT', 'COM6')
+        self.nfc_port = os.getenv('NFC_PORT', 'COM3')
         self.employee = None
         self.generation = 0
+        self._skip_next_refresh = False
         self.tasks = Tasks(self)
         self.tasks.error.connect(self.error)
         self.tasks.busy.connect(self.loading)
@@ -103,6 +108,9 @@ class MainWindow(QMainWindow):
 
     def navigate(self, index):
         self.pages.setCurrentIndex(index)
+        if self._skip_next_refresh:
+            self._skip_next_refresh = False
+            return
         page = self.pages.currentWidget()
         if page:
             page.refresh()
@@ -110,13 +118,19 @@ class MainWindow(QMainWindow):
     def open_patient(self, id):
         page = self.page_map['ملف المريض']
         page.patient_id = id
-        self.nav.setCurrentRow(self.pages.indexOf(page))
-        page.refresh()
+        idx = self.pages.indexOf(page)
+        if self.nav.currentRow() == idx:
+            page.refresh()
+        else:
+            self.nav.setCurrentRow(idx)
 
     def show_scanned(self, data):
         page = self.page_map['ملف المريض']
         page.show_profile(data)
-        self.nav.setCurrentRow(self.pages.indexOf(page))
+        idx = self.pages.indexOf(page)
+        if self.nav.currentRow() != idx:
+            self._skip_next_refresh = True
+            self.nav.setCurrentRow(idx)
 
     def card_prepared(self, data):
         page = self.page_map['قراءة NFC']
@@ -144,9 +158,17 @@ class MainWindow(QMainWindow):
 
 
 def main():
-    load_dotenv()
+    load_dotenv(Path(__file__).resolve().parents[1] / '.env')
+    if sys.platform == 'win32':
+        try:
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('MediLink.NFC')
+        except Exception:
+            pass
     app = QApplication(sys.argv)
     app.setStyle('Fusion')
+    icon_path = Path(__file__).parent / 'assets' / 'medilink.ico'
+    if icon_path.exists():
+        app.setWindowIcon(QIcon(str(icon_path)))
     window = MainWindow()
     window.show()
     return app.exec()
