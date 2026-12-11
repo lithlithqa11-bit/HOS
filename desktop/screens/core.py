@@ -2,7 +2,7 @@ import html
 from urllib.parse import quote
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
-                              QFormLayout, QDialog, QTextBrowser, QCheckBox, QComboBox)
+                              QFormLayout, QDialog, QTextBrowser, QCheckBox, QComboBox, QFrame)
 from desktop.widgets.common import Page, DataTable, Form, button, line, combo, date_input
 
 
@@ -139,9 +139,6 @@ class ProfilePage(Page):
         super().__init__(window, 'ملف المريض', 'المعلومات المعروضة تحددها صلاحيات الخادم.')
         self.patient_id = None
         button('تحديث', self.refresh, self.actions)
-        if window.has_role('receptionist'):
-            self.issue_button = button('تهيئة البطاقة تلقائياً', self.issue, self.actions)
-            button('إلغاء البطاقة', self.revoke, self.actions)
         if window.has_role('doctor', 'nurse'):
             button('حساسية / مرض مزمن', self.fact, self.actions)
         if window.has_role('doctor'):
@@ -149,9 +146,19 @@ class ProfilePage(Page):
             button('مشاركة زيارة', self.share, self.actions)
         self.view = QTextBrowser()
         self.layout.addWidget(self.view)
-        self.card_status = QLabel('حالة البطاقة: اختر مريضاً أولاً')
-        self.card_status.setObjectName('card')
-        self.layout.addWidget(self.card_status)
+
+        card_box = QFrame()
+        card_box.setObjectName('sectionCard')
+        card_row = QHBoxLayout(card_box)
+        card_row.setContentsMargins(14, 10, 14, 10)
+        self.card_status = QLabel('بطاقة NFC: اختر مريضاً أولاً')
+        self.card_status.setObjectName('statusNote')
+        card_row.addWidget(self.card_status, 1)
+        if window.has_role('receptionist'):
+            self.issue_button = button('إصدار / استبدال بطاقة NFC', self.issue, card_row)
+            revoke_btn = button('إلغاء البطاقة', self.revoke, card_row)
+            revoke_btn.setObjectName('dangerBtn')
+        self.layout.addWidget(card_box)
 
     def refresh(self):
         if self.patient_id:
@@ -162,9 +169,9 @@ class ProfilePage(Page):
         active = next((card for card in cards if card.get('active')), None)
         if active:
             issued = str(active.get('issued_at', '')).replace('T', ' ')[:19]
-            self.card_status.setText(f'حالة البطاقة: فعالة • رقم السجل {active["card_id"]} • الإصدار {issued}')
+            self.card_status.setText(f'بطاقة NFC: فعالة • رقم {active["card_id"]} • أصدرت {issued}')
         else:
-            self.card_status.setText('حالة البطاقة: لا توجد بطاقة فعالة')
+            self.card_status.setText('بطاقة NFC: لا توجد بطاقة فعالة لهذا المريض')
 
     def show_profile(self, data):
         self.patient_id = data['id']
@@ -250,37 +257,63 @@ class ProfilePage(Page):
 class NFCPage(Page):
     def __init__(self, window):
         super().__init__(window, 'قارئ NFC', 'البطاقة تحمل رمزاً عشوائياً فقط؛ يلزم تسجيل دخول الموظف للوصول إلى الملف.')
-        self.token = line('أصدر بطاقة من ملف المريض ثم اكتب الرمز عليها')
-        self.token.setReadOnly(True)
-        self.layout.addWidget(self.token)
-        if not window.has_role('receptionist'):
-            self.token.hide()
         self.pending_card = None
-        self.status = QLabel(f'الحالة: جاهز للقارئ على {window.nfc_port}')
-        self.status.setObjectName('card')
-        self.status.setWordWrap(True)
-        self.layout.addWidget(self.status)
         self._pn532_feedback_pending = False
-        port_row = QHBoxLayout()
-        port_row.addWidget(QLabel('منفذ القارئ:'))
+
+        # 1. شريط إعدادات منفذ القارئ
+        port_box = QFrame()
+        port_box.setObjectName('sectionCard')
+        port_row = QHBoxLayout(port_box)
+        port_row.setContentsMargins(14, 10, 14, 10)
+        port_label = QLabel('منفذ القارئ:')
+        port_label.setObjectName('sectionTitle')
+        port_row.addWidget(port_label)
         self.port_select = QComboBox()
         self.port_select.currentIndexChanged.connect(self.select_port)
-        port_row.addWidget(self.port_select)
+        port_row.addWidget(self.port_select, 1)
         self.refresh_ports_button = button('تحديث المنافذ', self.refresh_ports, port_row)
-        self.layout.addLayout(port_row)
+        self.layout.addWidget(port_box)
         self.refresh_ports()
-        self.scan_button = button('قراءة مباشرة من القارئ', self.scan, self.actions)
+
+        # 2. أزرار العمليات
+        self.scan_button = button('قراءة بطاقة (فتح الملف)', self.scan, self.actions)
         self.write_button = None
         if window.has_role('receptionist'):
-            self.write_button = button('كتابة الرمز على بطاقة تجريبية', self.write, self.actions)
+            self.write_button = button('إعادة كتابة البطاقة المهيأة', self.write, self.actions)
+            self.write_button.setVisible(False)
+
+        # 3. بطاقة الحالة وتفاصيل التهيئة (تظهر تفاصيل الرمز فقط عند وجود تهيئة نشطة)
+        status_box = QFrame()
+        status_box.setObjectName('sectionCard')
+        status_layout = QVBoxLayout(status_box)
+        status_layout.setContentsMargins(16, 14, 16, 14)
+        self.status = QLabel(f'الحالة: جاهز للقارئ على {window.nfc_port}')
+        self.status.setObjectName('statusNote')
+        self.status.setWordWrap(True)
+        status_layout.addWidget(self.status)
+
+        self.token_row = QWidget()
+        token_layout = QHBoxLayout(self.token_row)
+        token_layout.setContentsMargins(0, 6, 0, 0)
+        token_layout.addWidget(QLabel('رمز البطاقة قيد التهيئة:'))
+        self.token = line('رمز التهيئة')
+        self.token.setReadOnly(True)
+        token_layout.addWidget(self.token, 1)
+        status_layout.addWidget(self.token_row)
+        self.token_row.setVisible(False)
+
+        self.layout.addWidget(status_box)
         self.layout.addStretch()
 
     def set_card_busy(self, busy):
         self.scan_button.setEnabled(not busy)
         self.port_select.setEnabled(not busy)
         self.refresh_ports_button.setEnabled(not busy)
+        has_pending = self.pending_card is not None
         if self.write_button is not None:
+            self.write_button.setVisible(has_pending)
             self.write_button.setEnabled(not busy)
+        self.token_row.setVisible(self.window.has_role('receptionist') and has_pending)
         self.token.setEnabled(not busy)
 
     def refresh_ports(self):
@@ -360,6 +393,9 @@ class NFCPage(Page):
     def prepare_and_write(self, data):
         self.pending_card = (data['patient_id'], data['card_id'])
         self.token.setText(data['token'])
+        self.token_row.setVisible(self.window.has_role('receptionist'))
+        if self.write_button is not None:
+            self.write_button.setVisible(True)
         self._start_write(confirm=False)
 
     def _start_write(self, confirm):
@@ -397,6 +433,7 @@ class NFCPage(Page):
 
     def activated(self, data):
         self.pending_card = None
+        self.token_row.setVisible(False)
         self.status.setText('الحالة: البطاقة مكتوبة ومفعّلة وجاهزة للقراءة.')
         self.set_card_busy(False)
         self.window.message('اكتملت تهيئة البطاقة وجرى التحقق من كتابتها')
